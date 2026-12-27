@@ -55,7 +55,16 @@ public class FlorDAO {
     }
 
     public Flor buscarPorId(Connection con, int idFlor) throws SQLException {
-        String sql = "SELECT id_flor, nombre, precio, cantidad FROM flores WHERE id_flor = ?";
+        return buscarPorId(con, idFlor, false);
+    }
+
+    public Flor buscarParaVenta(Connection con, int idFlor) throws SQLException {
+        return buscarPorId(con, idFlor, true);
+    }
+
+    private Flor buscarPorId(Connection con, int idFlor, boolean bloquear) throws SQLException {
+        String sql = "SELECT id_flor, nombre, precio, cantidad FROM flores WHERE id_flor = ?"
+                + (bloquear ? " FOR UPDATE" : "");
 
         try (PreparedStatement ps = con.prepareStatement(sql)) {
             ps.setInt(1, idFlor);

@@ -15,12 +15,28 @@ import org.floristerialabajo.model.Trabajador;
 import java.sql.Connection;
 import java.sql.Date;
 import java.sql.SQLException;
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.TreeMap;
 
 public class VentaService {
+
+    @FunctionalInterface
+    interface Conexion {
+        Connection abrir() throws SQLException;
+    }
+
+    private final Conexion conexion;
+
+    public VentaService() {
+        this(DBConnection::getConnection);
+    }
+
+    VentaService(Conexion conexion) {
+        this.conexion = conexion;
+    }
 
     private final CompraDAO compraDAO = new CompraDAO();
     private final FlorCompraDAO florCompraDAO = new FlorCompraDAO();
@@ -29,7 +45,7 @@ public class VentaService {
     private final TrabajadorDAO trabajadorDAO = new TrabajadorDAO();
 
     public int registrarVenta(int idTrabajador, int idCliente, String metodoPago, Date fecha, List<FlorCompra> detalles) {
-        String metodoPagoNormalizado = metodoPago != null ? metodoPago.trim().toLowerCase() : "";
+        String metodoPagoNormalizado = metodoPago != null ? metodoPago.trim().toLowerCase(Locale.ROOT) : "";
         if (!datosCabeceraValidos(idTrabajador, idCliente, metodoPagoNormalizado, fecha)) {
             return -1;
         }
@@ -39,10 +55,25 @@ public class VentaService {
             return -1;
         }
 
+        // Bloquear siempre en el mismo orden, incluso si las líneas llegan invertidas.
+        Map<Integer, Integer> cantidadesPorFlor = new TreeMap<>();
+        for (FlorCompra detalle : detalles) {
+            if (detalle == null || detalle.getIdFlor() <= 0 || detalle.getCantidad() <= 0) {
+                System.out.println("La flor y la cantidad deben ser válidas.");
+                return -1;
+            }
+            try {
+                cantidadesPorFlor.merge(detalle.getIdFlor(), detalle.getCantidad(), Math::addExact);
+            } catch (ArithmeticException e) {
+                System.out.println("La cantidad total supera el máximo permitido.");
+                return -1;
+            }
+        }
+
         Connection con = null;
 
         try {
-            con = DBConnection.getConnection();
+            con = conexion.abrir();
             con.setAutoCommit(false);
 
             Trabajador trabajador = trabajadorDAO.buscarPorId(con, idTrabajador);
@@ -65,24 +96,6 @@ public class VentaService {
                 return -1;
             }
 
-            Map<Integer, Integer> cantidadesPorFlor = new HashMap<>();
-
-            for (FlorCompra detalle : detalles) {
-                if (detalle.getIdFlor() <= 0) {
-                    System.out.println("El id de la flor debe ser mayor que 0.");
-                    con.rollback();
-                    return -1;
-                }
-
-                if (detalle.getCantidad() <= 0) {
-                    System.out.println("La cantidad debe ser mayor que 0.");
-                    con.rollback();
-                    return -1;
-                }
-
-                cantidadesPorFlor.merge(detalle.getIdFlor(), detalle.getCantidad(), Integer::sum);
-            }
-
             Map<Integer, Flor> floresValidadas = new HashMap<>();
             double importeTotal = 0.0;
 
@@ -90,7 +103,7 @@ public class VentaService {
                 int idFlor = entry.getKey();
                 int cantidadTotal = entry.getValue();
 
-                Flor flor = florDAO.buscarPorId(con, idFlor);
+                Flor flor = florDAO.buscarParaVenta(con, idFlor);
 
                 if (flor == null) {
                     System.out.println("No existe la flor con id: " + idFlor);
@@ -117,12 +130,8 @@ public class VentaService {
                 return -1;
             }
 
-            List<FlorCompra> detallesAgrupados = new ArrayList<>();
             for (Map.Entry<Integer, Integer> entry : cantidadesPorFlor.entrySet()) {
-                detallesAgrupados.add(new FlorCompra(idCompraGenerado, entry.getKey(), entry.getValue()));
-            }
-
-            for (FlorCompra detalle : detallesAgrupados) {
+                FlorCompra detalle = new FlorCompra(idCompraGenerado, entry.getKey(), entry.getValue());
                 boolean detalleInsertado = florCompraDAO.insertar(con, detalle);
                 if (!detalleInsertado) {
                     System.out.println("No se pudo insertar el detalle de la compra.");
@@ -159,7 +168,6 @@ public class VentaService {
         } finally {
             if (con != null) {
                 try {
-                    con.setAutoCommit(true);
                     con.close();
                 } catch (SQLException e) {
                     System.out.println("Error al cerrar la conexión: " + e.getMessage());
