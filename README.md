@@ -10,6 +10,7 @@
 ![MySQL](https://img.shields.io/badge/MySQL-JDBC-4479A1?style=for-the-badge&logo=mysql&logoColor=white)
 ![HTML5](https://img.shields.io/badge/HTML5-E34F26?style=for-the-badge&logo=html5&logoColor=white)
 ![CSS3](https://img.shields.io/badge/CSS3-1572B6?style=for-the-badge&logo=css3&logoColor=white)
+[![Sales tests](https://github.com/pablotome8/FloristeriaLaBajo/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/pablotome8/FloristeriaLaBajo/actions/workflows/ci.yml)
 ![Maven](https://img.shields.io/badge/Maven-C71A36?style=for-the-badge&logo=apachemaven&logoColor=white)
 
 **Floristería La Bajo** is an end-to-end intermodular platform developed for an eco-friendly flower shop.  
@@ -28,6 +29,7 @@ It unifies a responsive **customer-facing web storefront (HTML5 & CSS3)** with a
 - [Backend Features (Java + JDBC)](#-backend-features-java--jdbc)
 - [Frontend Storefront (HTML5 + CSS3)](#-frontend-storefront-html5--css3)
 - [Getting Started](#-getting-started)
+- [Testing sales](#testing-sales)
 - [Codebase Metrics](#-codebase-metrics)
 - [Author](#-author)
 
@@ -156,6 +158,33 @@ mvn clean compile exec:java -Dexec.mainClass="org.floristerialabajo.Main"
 ### 4. Open the Web Storefront
 
 Open [`web/index.html`](web/index.html) directly in any modern browser or serve the `web/` directory with a local static server.
+
+---
+
+## Testing sales
+
+Run the JUnit 5 validation tests with JDK 25 and Maven. They fail if validation tries to open a database connection.
+
+```sh
+mvn test
+```
+
+For the complete suite, use Bash, OpenSSL and a local Docker Engine with Linux containers. Run this from the repository root, even if you have not configured the application database.
+
+```sh
+bash scripts/verificar-ventas.sh
+```
+
+The script starts a disposable MySQL 8.4 instance on a random loopback port, loads [the application schema](sql/schema.sql) and runs `mvn -Pmysql-it clean verify`. The tests use generated credentials and synthetic fixtures, independently of `config.properties` and `sql/data.sql`. The container and its temporary storage are removed on exit.
+
+| Scenario | What the tests check |
+| --- | --- |
+| Valid sale | Repeated flowers merge into one line. The price, payment method and remaining stock match the committed sale. |
+| Rejected sale | Invalid inputs, quantity overflow, missing references, inactive staff and insufficient aggregate stock cannot create a sale. |
+| SQL failure | A test trigger fails on the second stock update. A nontransactional witness records the first deduction and both lines. A new connection verifies that InnoDB rolled back the sale, its lines and all stock changes. |
+| Concurrent sales | Two buyers compete for the last unit. Only one sale commits. The service locks rows in ascending flower ID order using `SELECT ... FOR UPDATE`. |
+
+[Sales tests](.github/workflows/ci.yml) runs the same script on pull requests and pushes to `main`. See `target/surefire-reports` and `target/failsafe-reports` for local results. The [Pages workflow](.github/workflows/pages.yml) publishes the static catalog independently.
 
 ---
 
